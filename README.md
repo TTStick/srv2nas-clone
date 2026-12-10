@@ -57,29 +57,9 @@
 
 srv2nas-clone 反过来：
 
-```mermaid
-flowchart LR
-    subgraph VPS["被备份服务器"]
-        G[游戏数据 / 网站]
-        DB[(数据库导出)]
-    end
-
-    subgraph NAS["NAS · Docker"]
-        C["PullVault<br/>调度器 + 控制台"]
-        S[(快照<br/>/backups)]
-        K[(私钥 / known_hosts<br/>/data)]
-        U[浏览器]
-    end
-
-    U -->|管理| C
-    C -->|固定主机指纹<br/>SSH 出站| G
-    C -->|固定主机指纹<br/>SSH 出站| DB
-    C -->|rsync 拉取<br/>硬链接快照| S
-    C -->|仅容器内读取| K
-
-    G -.->|没有反向通道| C
-    DB -.->|没有 NAS 凭据| C
-```
+<p align="center">
+  <img src="docs/architecture.svg" alt="NAS 主动拉取服务器数据的安全架构" width="100%">
+</p>
 
 - 服务器侧不需要 Agent，不需要开放备份端口。
 - 不需要把 NAS 的 SSH 密钥或控制台密码放在服务器上。
