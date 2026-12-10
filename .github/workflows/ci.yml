@@ -11,8 +11,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
-      DATA_DIR: ${{ runner.temp }}/pullvault-data
-      BACKUP_ROOT: ${{ runner.temp }}/pullvault-backups
+      DATA_DIR: /tmp/pullvault-data
+      BACKUP_ROOT: /tmp/pullvault-backups
       APP_TIMEZONE: Asia/Shanghai
     steps:
       - uses: actions/checkout@v4
