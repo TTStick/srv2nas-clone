@@ -1,0 +1,29 @@
+name: Security
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Audit dependencies
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
+      - name: Static analysis
+        run: |
+          pip install bandit
+          bandit -q -ll -r app.py config.py db.py security.py ssh_ops.py backup_engine.py scheduler.py utils.py notifications.py maintenance.py snapshots.py -f txt

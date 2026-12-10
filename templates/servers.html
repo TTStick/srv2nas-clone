@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}服务器 · NAS 备份管家{% endblock %}
+{% block page_title %}服务器{% endblock %}
+{% block top_actions %}
+  <a class="button button-primary button-sm" href="{{ url_for('server_new') }}">添加服务器</a>
+{% endblock %}
+{% block content %}
+  <section class="page-intro">
+    <div>
+      <div class="eyebrow">SSH ENDPOINTS</div>
+      <h1>被拉取的服务器</h1>
+      <p>凭据只保存在 NAS 容器内。服务器侧无需安装任何 Agent。</p>
+    </div>
+  </section>
+
+  {% if servers %}
+    <section class="panel">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>服务器</th><th>SSH</th><th>认证</th><th>主机指纹</th><th>任务</th><th></th></tr>
+          </thead>
+          <tbody>
+            {% for server in servers %}
+              <tr>
+                <td>
+                  <a class="strong-link" href="{{ url_for('server_detail', server_id=server.id) }}">{{ server.name }}</a>
+                  <div class="muted tiny">{{ server.host }}:{{ server.port }}</div>
+                </td>
+                <td><code class="inline-code">{{ server.username }}@{{ server.host }}</code></td>
+                <td>{{ 'SSH 密钥' if server.auth_type == 'key' else '账号密码' }}</td>
+                <td>
+                  {% if trusted_count(server) %}
+                    <span class="badge status-success">已固定</span>
+                    <div class="muted tiny">{{ trusted_count(server) }} 个密钥</div>
+                  {% else %}
+                    <span class="badge status-warning">待信任</span>
+                  {% endif %}
+                </td>
+                <td>{{ server.job_count }}</td>
+                <td class="actions-cell">
+                  <a class="button button-ghost button-sm" href="{{ url_for('server_detail', server_id=server.id) }}">管理</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% else %}
+    <section class="panel">
+      <div class="empty-state">
+        <strong>还没有服务器</strong>
+        <p>添加 SSH 地址后，先核对并固定主机指纹，再创建备份任务。</p>
+        <a class="button button-primary" href="{{ url_for('server_new') }}">添加第一台服务器</a>
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="security-note">
+    <div class="security-note-icon" aria-hidden="true">↘</div>
+    <div>
+      <strong>为什么服务器入侵不会渗透 NAS？</strong>
+      <p>备份连接始终由 NAS 发起。服务器上的账户只能被读取指定目录，没有 NAS 的地址、凭据或反向通道；容器也没有 Docker socket 和宿主目录写权限。</p>
+    </div>
+  </section>
+{% endblock %}

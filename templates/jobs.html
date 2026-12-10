@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}备份任务 · NAS 备份管家{% endblock %}
+{% block page_title %}备份任务{% endblock %}
+{% block top_actions %}
+  <a class="button button-primary button-sm" href="{{ url_for('job_new') }}">新建任务</a>
+{% endblock %}
+{% block content %}
+  <section class="page-intro">
+    <div>
+      <div class="eyebrow">PULL JOBS</div>
+      <h1>从服务器拉取数据</h1>
+      <p>每个任务把远程目录拉进独立的 NAS 快照目录，并按保留份数轮转。</p>
+    </div>
+  </section>
+
+  {% if jobs %}
+    <section class="panel">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>任务</th><th>服务器</th><th>计划</th><th>下次运行</th><th>上次结果</th><th>状态</th><th></th></tr>
+          </thead>
+          <tbody>
+            {% for job in jobs %}
+              <tr>
+                <td>
+                  <a class="strong-link" href="{{ url_for('job_detail', job_id=job.id) }}">{{ job.name }}</a>
+                  <div class="muted tiny">{{ job.local_subdir }}</div>
+                </td>
+                <td>{{ job.server_name }}</td>
+                <td>
+                  {% if job.schedule_type == 'daily' %}
+                    每天 {{ job.schedule_time }}
+                  {% else %}
+                    每周 {{ job.schedule_weekdays|weekdays_zh }} {{ job.schedule_time }}
+                  {% endif %}
+                </td>
+                <td>{{ next_runs.get(job.id)|dt('%m-%d %H:%M') if next_runs.get(job.id) else '—' }}</td>
+                <td>
+                  {% if job.last_status %}
+                    <span class="badge status-{{ job.last_status }}">{{ job.last_status|status_zh }}</span>
+                    <div class="muted tiny">{{ job.last_run_at|dt('%m-%d %H:%M') }}</div>
+                  {% else %}
+                    <span class="muted">尚未运行</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if job.enabled %}
+                    <span class="badge status-success">定时启用</span>
+                  {% else %}
+                    <span class="badge">已暂停</span>
+                  {% endif %}
+                </td>
+                <td class="actions-cell">
+                  <form method="post" action="{{ url_for('job_run', job_id=job.id) }}">
+                    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                    <button class="button button-ghost button-sm" type="submit">立即备份</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% else %}
+    <section class="panel">
+      <div class="empty-state">
+        <strong>还没有备份任务</strong>
+        <p>定义要拉取的远程目录、NAS 本地目录和执行时间。</p>
+        <a class="button button-primary" href="{{ url_for('job_new') }}">创建第一条任务</a>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

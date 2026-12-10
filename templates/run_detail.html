@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}运行 #{{ run.id }} · NAS 备份管家{% endblock %}
+{% block page_title %}运行详情{% endblock %}
+{% block main_attrs %}{% if auto_refresh %}data-auto-refresh="5000"{% endif %}{% endblock %}
+{% block top_actions %}
+  {% if run.log_path %}
+    <a class="button button-ghost button-sm" href="{{ url_for('run_log', run_id=run.id) }}">下载日志</a>
+  {% endif %}
+  {% if job and snapshot_exists %}
+    <a class="button button-ghost button-sm" href="{{ url_for('snapshot_browse', job_id=job.id, snapshot_name=snapshot_name) }}">浏览快照</a>
+  {% endif %}
+  {% if job %}
+    <a class="button button-primary button-sm" href="{{ url_for('job_detail', job_id=job.id) }}">任务详情</a>
+  {% endif %}
+{% endblock %}
+{% block content %}
+  <div class="page-heading-row">
+    <div>
+      <a class="back-link" href="{{ url_for('runs') }}">← 返回运行记录</a>
+      <h1>运行 #{{ run.id }} · {{ run.job_name }}</h1>
+      <p>{{ run.trigger|trigger_zh }}备份 · {% if server %}{{ server.name }} · {{ server.host }}:{{ server.port }}{% else %}任务或服务器已删除{% endif %}</p>
+    </div>
+    <div class="heading-badges">
+      <span class="badge status-{{ run.status }}">{{ run.status|status_zh }}</span>
+      {% if auto_refresh %}<span class="live-indicator">日志自动刷新</span>{% endif %}
+    </div>
+  </div>
+
+  {% if run.status == 'failed' and run.error %}
+    <div class="alert alert-error"><strong>备份失败：</strong>{{ run.error }}</div>
+  {% elif run.status == 'canceled' %}
+    <div class="alert alert-neutral"><strong>预约已取消。</strong>本次备份没有执行。</div>
+  {% elif run.status == 'scheduled' %}
+    <div class="alert alert-info">
+      <strong>等待预约时间。</strong>
+      计划于 {{ run.scheduled_for|dt }} 执行。
+      <form method="post" action="{{ url_for('run_cancel', run_id=run.id) }}" class="inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <button class="button button-danger-ghost button-sm" type="submit">取消预约</button>
+      </form>
+    </div>
+  {% endif %}
+
+  <div class="detail-grid">
+    <div class="stack">
+      <section class="panel">
+        <div class="panel-head">
+          <div><h2>运行日志</h2><p>日志包含 rsync 统计与远程预处理输出。</p></div>
+          {% if auto_refresh %}<span class="badge status-running">运行中</span>{% endif %}
+        </div>
+        {% if log_text %}
+          <pre class="log-view" id="run-log">{{ log_text }}</pre>
+        {% elif run.status == 'scheduled' %}
+          <div class="empty-inline"><p>预约尚未执行，暂无日志。</p></div>
+        {% else %}
+          <div class="empty-inline"><p>没有日志输出。</p></div>
+        {% endif %}
+      </section>
+    </div>
+
+    <aside class="stack">
+      <section class="panel panel-compact">
+        <h2>运行信息</h2>
+        <dl class="detail-list detail-list-tight">
+          <div><dt>任务</dt><dd>{% if job %}<a href="{{ url_for('job_detail', job_id=job.id) }}">{{ job.name }}</a>{% else %}{{ run.job_name }}{% endif %}</dd></div>
+          <div><dt>触发方式</dt><dd>{{ run.trigger|trigger_zh }}</dd></div>
+          <div><dt>预约时间</dt><dd>{{ run.scheduled_for|dt if run.scheduled_for else '—' }}</dd></div>
+          <div><dt>开始时间</dt><dd>{{ run.started_at|dt if run.started_at else '—' }}</dd></div>
+          <div><dt>结束时间</dt><dd>{{ run.finished_at|dt if run.finished_at else '—' }}</dd></div>
+          <div><dt>耗时</dt><dd>{{ run.started_at|duration(run.finished_at) }}</dd></div>
+          <div><dt>快照大小</dt><dd>{{ run.size_bytes|size }}</dd></div>
+        </dl>
+      </section>
+
+      {% if run.snapshot_path %}
+        <section class="panel panel-compact">
+          <h2>快照位置</h2>
+          <p class="muted tiny">容器内路径：</p>
+          <code class="inline-code break-all">{{ run.snapshot_path }}</code>
+          {% if run.status == 'failed' %}
+            <p class="hint">这是失败时保留下来的临时目录，可能不完整。</p>
+          {% elif job and snapshot_exists %}
+            <a class="button button-ghost button-sm" href="{{ url_for('snapshot_browse', job_id=job.id, snapshot_name=snapshot_name) }}">浏览快照文件</a>
+          {% elif job %}
+            <p class="hint">该快照目录已不存在，可能已被手动删除。</p>
+          {% endif %}
+        </section>
+      {% endif %}
+
+      {% if server %}
+        <section class="panel panel-compact">
+          <h2>来源服务器</h2>
+          <p>{{ server.name }}</p>
+          <p class="muted tiny">{{ server.username }}@{{ server.host }}:{{ server.port }}</p>
+          <a class="button button-ghost button-sm" href="{{ url_for('server_detail', server_id=server.id) }}">查看服务器</a>
+        </section>
+      {% endif %}
+    </aside>
+  </div>
+{% endblock %}

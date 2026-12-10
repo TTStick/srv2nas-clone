@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}概览 · NAS 备份管家{% endblock %}
+{% block page_title %}概览{% endblock %}
+{% block top_actions %}
+  <a class="button button-primary button-sm" href="{{ url_for('job_new') }}">新建备份任务</a>
+{% endblock %}
+{% block content %}
+  <section class="hero">
+    <div>
+      <div class="eyebrow">PULL-BASED BACKUP</div>
+      <h1>备份只从服务器流向 NAS。</h1>
+      <p>所有连接都由 NAS 主动发起。服务器不需要开放备份端口，也无法反向触达 NAS。</p>
+    </div>
+    <div class="hero-next">
+      <span>下一次计划</span>
+      <strong>{{ next_overall|dt('%m-%d %H:%M') if next_overall else '尚未安排' }}</strong>
+      <small>时区 {{ app_timezone }}</small>
+    </div>
+  </section>
+
+  <section class="stats-grid" aria-label="概要统计">
+    <article class="stat-card">
+      <span class="stat-label">服务器</span>
+      <strong>{{ stats['servers'] }}</strong>
+      <span class="stat-meta">已纳管</span>
+    </article>
+    <article class="stat-card">
+      <span class="stat-label">备份任务</span>
+      <strong>{{ stats['jobs'] }}</strong>
+      <span class="stat-meta">{{ stats['enabled'] }} 个定时启用</span>
+    </article>
+    <article class="stat-card stat-good">
+      <span class="stat-label">近 7 天成功</span>
+      <strong>{{ stats['success_7d'] }}</strong>
+      <span class="stat-meta">{{ stats['failed_7d'] }} 次失败</span>
+    </article>
+    <article class="stat-card {% if stats['active'] %}stat-live{% endif %}">
+      <span class="stat-label">当前活动</span>
+      <strong>{{ stats['active'] }}</strong>
+      <span class="stat-meta">排队 / 运行中</span>
+    </article>
+  </section>
+
+  <div class="dashboard-grid">
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>备份任务</h2>
+          <p>定时执行情况与下一次运行时间。</p>
+        </div>
+        <a class="text-link" href="{{ url_for('jobs') }}">全部任务</a>
+      </div>
+      {% if jobs %}
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>任务</th><th>服务器</th><th>计划</th><th>下次运行</th><th>上次结果</th><th></th></tr>
+            </thead>
+            <tbody>
+              {% for job in jobs %}
+                <tr>
+                  <td>
+                    <a class="strong-link" href="{{ url_for('job_detail', job_id=job.id) }}">{{ job.name }}</a>
+                    <div class="muted tiny">{{ job.local_subdir }}</div>
+                  </td>
+                  <td>
+                    <span>{{ job.server_name }}</span>
+                    <div class="muted tiny">{{ job.server_host }}:{{ job.server_port }}</div>
+                  </td>
+                  <td>
+                    {% if job.enabled %}
+                      {% if job.schedule_type == 'daily' %}
+                        每天 {{ job.schedule_time }}
+                      {% else %}
+                        每周 {{ job.schedule_weekdays|weekdays_zh }} {{ job.schedule_time }}
+                      {% endif %}
+                    {% else %}
+                      <span class="muted">已暂停</span>
+                    {% endif %}
+                  </td>
+                  <td>{{ next_runs.get(job.id)|dt('%m-%d %H:%M') if next_runs.get(job.id) else '—' }}</td>
+                  <td>
+                    {% if job.last_status %}
+                      <span class="badge status-{{ job.last_status }}">{{ job.last_status|status_zh }}</span>
+                      <div class="muted tiny">{{ job.last_run_at|dt('%m-%d %H:%M') }}</div>
+                    {% else %}
+                      <span class="muted">尚未运行</span>
+                    {% endif %}
+                  </td>
+                  <td class="actions-cell">
+                    <form method="post" action="{{ url_for('job_run', job_id=job.id) }}">
+                      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                      <button class="button button-ghost button-sm" type="submit">立即备份</button>
+                    </form>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="empty-state">
+          <strong>还没有备份任务</strong>
+          <p>先添加服务器并信任主机指纹，然后创建第一条拉取任务。</p>
+          <a class="button button-primary" href="{{ url_for('server_new') }}">添加服务器</a>
+        </div>
+      {% endif %}
+    </section>
+
+    <aside class="stack">
+      <section class="panel panel-compact">
+        <div class="panel-head">
+          <div><h2>备份盘</h2><p>{{ backup_root }}</p></div>
+        </div>
+        {% if disk %}
+          <div class="disk-label">
+            <span>剩余 {{ disk.free|size }}</span>
+            <span>共 {{ disk.total|size }}</span>
+          </div>
+          <progress class="disk-progress" value="{{ disk.used_percent }}" max="100">{{ disk.used_percent }}%</progress>
+          <p class="muted tiny">已使用 {{ disk.used_percent }}%。备份快照使用硬链接，多个时间点不会重复占用相同文件空间。</p>
+        {% else %}
+          <p class="muted">无法读取备份盘信息。</p>
+        {% endif %}
+      </section>
+
+      <section class="panel panel-compact">
+        <div class="panel-head">
+          <div><h2>最近运行</h2><p>最新的备份结果。</p></div>
+          <a class="text-link" href="{{ url_for('runs') }}">全部</a>
+        </div>
+        {% if recent_runs %}
+          <ul class="run-list">
+            {% for run in recent_runs %}
+              <li>
+                <span class="status-dot status-dot-{{ run.status }}" aria-hidden="true"></span>
+                <div class="run-list-main">
+                  <a href="{{ url_for('run_detail', run_id=run.id) }}">{{ run.job_name }}</a>
+                  <span class="muted tiny">{{ run.trigger|trigger_zh }} · {{ (run.finished_at or run.started_at or run.created_at)|dt('%m-%d %H:%M') }}</span>
+                </div>
+                <span class="badge status-{{ run.status }}">{{ run.status|status_zh }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="muted">暂无运行记录。</p>
+        {% endif %}
+      </section>
+    </aside>
+  </div>
+{% endblock %}

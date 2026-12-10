@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}{{ server.name }} · NAS 备份管家{% endblock %}
+{% block page_title %}服务器详情{% endblock %}
+{% block top_actions %}
+  <form method="post" action="{{ url_for('server_test', server_id=server.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <button class="button button-ghost button-sm" type="submit">测试连接</button>
+  </form>
+  <a class="button button-primary button-sm" href="{{ url_for('server_edit', server_id=server.id) }}">编辑</a>
+{% endblock %}
+{% block content %}
+  <div class="page-heading-row">
+    <div>
+      <a class="back-link" href="{{ url_for('servers') }}">← 返回服务器列表</a>
+      <h1>{{ server.name }}</h1>
+      <p><code class="inline-code">{{ server.username }}@{{ server.host }}:{{ server.port }}</code></p>
+    </div>
+    <div class="heading-badges">
+      {% if trusted_count(server) %}
+        <span class="badge status-success">主机指纹已固定</span>
+      {% else %}
+        <span class="badge status-warning">主机指纹未信任</span>
+      {% endif %}
+      <span class="badge">{{ 'SSH 密钥' if server.auth_type == 'key' else '账号密码' }}</span>
+    </div>
+  </div>
+
+  {% if not trusted_count(server) %}
+    <div class="alert alert-warning">
+      <strong>先固定主机指纹。</strong>
+      点击下方“扫描主机指纹”，并在服务器上核对 SHA256 指纹。未固定的服务器不能执行连接测试或备份。
+    </div>
+  {% endif %}
+
+  <div class="detail-grid">
+    <div class="stack">
+      <section class="panel">
+        <div class="panel-head">
+          <div><h2>主机指纹</h2><p>SSH 连接只接受这里固定下来的主机密钥，防止中间人替换服务器。</p></div>
+          <form method="post" action="{{ url_for('server_scan_hostkeys', server_id=server.id) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="button button-secondary button-sm" type="submit">扫描主机指纹</button>
+          </form>
+        </div>
+
+        {% if scanned_keys %}
+          <h3 class="subheading">本次扫描结果</h3>
+          <p class="muted small">在服务器执行 <code class="inline-code">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> 核对指纹，确认一致后再信任。</p>
+          <div class="table-wrap">
+            <table class="data-table compact-table">
+              <thead><tr><th>类型</th><th>SHA256 指纹</th><th></th></tr></thead>
+              <tbody>
+                {% for key in scanned_keys %}
+                  <tr>
+                    <td><code class="inline-code">{{ key.type }}</code></td>
+                    <td class="fingerprint">{{ key.fingerprint }}</td>
+                    <td class="actions-cell">
+                      {% if key.trusted %}
+                        <span class="badge status-success">已信任</span>
+                      {% else %}
+                        <form method="post" action="{{ url_for('server_trust_hostkey', server_id=server.id) }}">
+                          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                          <input type="hidden" name="key_type" value="{{ key.type }}">
+                          <input type="hidden" name="key" value="{{ key.key }}">
+                          <input type="hidden" name="fingerprint" value="{{ key.fingerprint }}">
+                          <button class="button button-secondary button-sm" type="submit" data-confirm="请确认你已在服务器上核对过这个指纹：{{ key.fingerprint }}。确认信任？">信任此密钥</button>
+                        </form>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+
+        {% if trusted_keys %}
+          <h3 class="subheading">已信任的密钥</h3>
+          <ul class="key-list">
+            {% for key in trusted_keys %}
+              <li>
+                <div>
+                  <code class="inline-code">{{ key.type }}</code>
+                  <span class="fingerprint">{{ key.fingerprint }}</span>
+                  <span class="muted tiny">添加于 {{ key.added_at|dt('%Y-%m-%d %H:%M') }}</span>
+                </div>
+                <form method="post" action="{{ url_for('server_untrust_hostkey', server_id=server.id) }}">
+                  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                  <input type="hidden" name="fingerprint" value="{{ key.fingerprint }}">
+                  <button class="button button-danger-ghost button-sm" type="submit" data-confirm="移除后该服务器将无法连接，直到重新信任指纹。继续？">移除</button>
+                </form>
+              </li>
+            {% endfor %}
+          </ul>
+        {% elif not scanned_keys %}
+          <div class="empty-inline">
+            <p>尚未固定任何主机指纹。先扫描，并核对指纹是否与服务器控制台一致。</p>
+          </div>
+        {% endif %}
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div><h2>认证与连接</h2><p>认证凭据只用于 NAS 主动发起 SSH，所有密钥都由容器管理。</p></div>
+          <a class="text-link" href="{{ url_for('key_management') }}">密钥管理</a>
+        </div>
+        <dl class="detail-list">
+          <div><dt>SSH 地址</dt><dd><code class="inline-code">{{ server.host }}:{{ server.port }}</code></dd></div>
+          <div><dt>用户名</dt><dd><code class="inline-code">{{ server.username }}</code></dd></div>
+          <div><dt>认证方式</dt><dd>{{ 'SSH 公钥（免密）' if server.auth_type == 'key' else '账号密码' }}</dd></div>
+          <div><dt>密钥指纹</dt><dd>{% if server.key_fingerprint %}<code class="inline-code">{{ server.key_fingerprint }}</code>{% else %}—{% endif %}</dd></div>
+          <div><dt>密钥来源</dt><dd>{{ key_source_label(server.key_source) if server.key_source else '—' }}</dd></div>
+          <div><dt>密钥更新</dt><dd>{{ server.key_updated_at|dt if server.key_updated_at else '—' }}</dd></div>
+          <div><dt>私钥位置</dt><dd>{% if key_file.present %}<code class="inline-code">{{ key_file.path }}</code>{% else %}<span class="muted">容器内未找到私钥文件</span>{% endif %}</dd></div>
+          <div><dt>文件权限</dt><dd>{% if key_file.present %}<code class="inline-code">{{ key_file.mode }}</code>{% if not key_file.private %} <span class="badge status-warning">权限过宽</span>{% endif %}{% else %}—{% endif %}</dd></div>
+          <div><dt>连接策略</dt><dd>BatchMode、禁用 agent、严格 known_hosts 校验、不分配 TTY</dd></div>
+        </dl>
+        <p class="hint">宿主机 <code class="inline-code">~/.ssh</code> 和 SSH Agent 不参与连接；SSH 只读取容器内的 <code class="inline-code">/data/keys</code>。</p>
+        <form method="post" action="{{ url_for('server_test', server_id=server.id) }}" class="form-actions">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="button button-secondary" type="submit">测试 SSH 与 rsync</button>
+        </form>
+      </section>
+
+      {% if server.auth_type == 'key' and server.public_key %}
+        <section class="panel">
+          <div class="panel-head">
+            <div><h2>服务器公钥</h2><p>把下面这一行追加到服务器对应用户的 <code class="inline-code">~/.ssh/authorized_keys</code>。</p></div>
+            <button class="button button-ghost button-sm" type="button" data-copy-target="#public-key">复制公钥</button>
+          </div>
+          <pre class="code-block public-key" id="public-key">{{ server.public_key }}</pre>
+          <p class="hint">这是容器内私钥对应的公钥。私钥本身不会显示或离开容器；服务器只需要这一行公钥。</p>
+          <p class="hint">安装后可用下面的命令检查权限：</p>
+          <pre class="code-block">mkdir -p ~/.ssh && chmod 700 ~/.ssh
+chmod 600 ~/.ssh/authorized_keys</pre>
+        </section>
+      {% endif %}
+    </div>
+
+    <aside class="stack">
+      <section class="panel panel-compact">
+        <div class="panel-head"><div><h2>关联任务</h2><p>{{ jobs|length }} 个任务使用此服务器。</p></div></div>
+        {% if jobs %}
+          <ul class="simple-list">
+            {% for job in jobs %}
+              <li><a href="{{ url_for('job_detail', job_id=job.id) }}">{{ job.name }}</a><span>→</span></li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="muted small">还没有关联任务。</p>
+          <a class="button button-secondary button-sm" href="{{ url_for('job_new') }}">新建备份任务</a>
+        {% endif %}
+      </section>
+
+      <section class="panel panel-compact">
+        <h2>密钥轮换</h2>
+        <p class="muted small">新密钥会立即替换容器内旧私钥。安全顺序：生成新密钥 → 把新公钥追加到服务器 → 测试连接 → 再移除旧公钥。</p>
+        <form method="post" action="{{ url_for('server_generate_key', server_id=server.id) }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="button button-ghost button-sm" type="submit" data-confirm="生成新密钥会立即替换容器内当前私钥，旧私钥不会保留。你必须把新公钥安装到服务器后才能继续连接。继续？">生成新密钥</button>
+        </form>
+        <a class="text-link" href="{{ url_for('key_management') }}">前往密钥管理</a>
+      </section>
+
+      <section class="panel panel-compact danger-zone">
+        <h2>删除服务器</h2>
+        {% if jobs %}
+          <p class="muted small">仍有关联任务，需先删除任务才能删除服务器。</p>
+          <button class="button button-danger-ghost button-sm" type="button" disabled>无法删除</button>
+        {% else %}
+          <p class="muted small">只删除 NAS 上的连接配置。已经拉取到 NAS 的备份不会被删除。</p>
+          <form method="post" action="{{ url_for('server_delete', server_id=server.id) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="button button-danger-ghost button-sm" type="submit" data-confirm="确认删除服务器“{{ server.name }}”？此操作不可撤销。">删除服务器</button>
+          </form>
+        {% endif %}
+      </section>
+    </aside>
+  </div>
+{% endblock %}

@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}浏览快照 · {{ job.name }} · NAS 备份管家{% endblock %}
+{% block page_title %}浏览快照{% endblock %}
+{% block top_actions %}
+  <button class="button button-ghost button-sm" type="button" data-copy-text="{{ snapshot_path }}">复制容器内路径</button>
+  <a class="button button-ghost button-sm" href="{{ url_for('job_snapshots', job_id=job.id) }}">快照列表</a>
+  <a class="button button-primary button-sm" href="{{ url_for('job_detail', job_id=job.id) }}">任务详情</a>
+{% endblock %}
+{% block content %}
+  <div class="page-heading-row">
+    <div>
+      <a class="back-link" href="{{ url_for('job_snapshots', job_id=job.id) }}">← 返回快照列表</a>
+      <h1>{{ snapshot_name }}</h1>
+      <p>{{ job.name }} · 容器内路径 <code class="inline-code">{{ snapshot_path }}</code></p>
+      <p class="hint">宿主机上的实际路径取决于 docker-compose 对 <code class="inline-code">/backups</code> 的挂载位置。</p>
+    </div>
+  </div>
+
+  {% if data.truncated %}
+    <div class="alert alert-warning">
+      <strong>目录项超过 {{ data.limit }} 个。</strong>
+      为防止浏览器和 NAS 内存被超大目录拖垮，这里只显示前 {{ data.limit }} 项；请通过 NAS 文件管理器查看其余内容。
+    </div>
+  {% endif %}
+
+  <section class="panel">
+    <nav class="breadcrumb-row" aria-label="快照路径">
+      {% for crumb in data.crumbs %}
+        {% if not loop.first %}<span aria-hidden="true">/</span>{% endif %}
+        {% if loop.last %}
+          <strong>{{ crumb.name }}</strong>
+        {% else %}
+          <a href="{{ url_for('snapshot_browse', job_id=job.id, snapshot_name=snapshot_name, path=crumb.rel) }}">{{ crumb.name }}</a>
+        {% endif %}
+      {% endfor %}
+    </nav>
+
+    <div class="snapshot-toolbar">
+      {% if data.parent is not none %}
+        <a class="button button-ghost button-sm" href="{{ url_for('snapshot_browse', job_id=job.id, snapshot_name=snapshot_name, path=data.parent) }}">↑ 上一级</a>
+      {% endif %}
+      <span class="muted tiny">当前路径：<code class="inline-code">/{{ data.relative }}</code></span>
+    </div>
+
+    {% if data.entries %}
+      <div class="table-wrap">
+        <table class="data-table file-table">
+          <thead><tr><th>名称</th><th>类型</th><th>大小</th><th>修改时间</th><th></th></tr></thead>
+          <tbody>
+            {% for entry in data.entries %}
+              <tr>
+                <td class="file-name-cell">
+                  {% if entry.kind == 'dir' %}
+                    <a class="strong-link" href="{{ url_for('snapshot_browse', job_id=job.id, snapshot_name=snapshot_name, path=entry.rel) }}">{{ entry.name }}/</a>
+                  {% elif entry.kind == 'file' %}
+                    <span class="strong-text">{{ entry.name }}</span>
+                  {% else %}
+                    <span>{{ entry.name }}</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if entry.kind == 'dir' %}<span class="badge">目录</span>
+                  {% elif entry.kind == 'file' %}<span class="badge">文件</span>
+                  {% elif entry.kind == 'link' %}<span class="badge status-warning">符号链接</span>
+                  {% else %}<span class="badge">其他</span>{% endif %}
+                  {% if entry.link_target %}<div class="muted tiny">→ {{ entry.link_target }}</div>{% endif %}
+                </td>
+                <td>{{ entry.size|size if entry.size is not none else '—' }}</td>
+                <td>{{ entry.mtime|dt('%Y-%m-%d %H:%M:%S') }}</td>
+                <td class="actions-cell">
+                  {% if entry.kind == 'file' %}
+                    <a class="button button-ghost button-sm" href="{{ url_for('snapshot_download', job_id=job.id, snapshot_name=snapshot_name, path=entry.rel) }}">下载</a>
+                  {% elif entry.kind == 'dir' %}
+                    <a class="button button-ghost button-sm" href="{{ url_for('snapshot_browse', job_id=job.id, snapshot_name=snapshot_name, path=entry.rel) }}">打开</a>
+                  {% else %}
+                    <span class="muted tiny">—</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-inline"><p>这个目录是空的。</p></div>
+    {% endif %}
+  </section>
+
+  <section class="security-note">
+    <div class="security-note-icon" aria-hidden="true">⤓</div>
+    <div>
+      <strong>只读浏览</strong>
+      <p>这里只读取 NAS 上的快照文件，不会修改服务器。符号链接按链接显示，不跟随到快照外部。</p>
+    </div>
+  </section>
+{% endblock %}

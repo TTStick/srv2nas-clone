@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}快照 · {{ job.name }} · NAS 备份管家{% endblock %}
+{% block page_title %}快照{% endblock %}
+{% block top_actions %}
+  <a class="button button-ghost button-sm" href="{{ url_for('job_detail', job_id=job.id) }}">任务详情</a>
+  <form method="post" action="{{ url_for('job_run', job_id=job.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <button class="button button-primary button-sm" type="submit">立即备份</button>
+  </form>
+{% endblock %}
+{% block content %}
+  <div class="page-heading-row">
+    <div>
+      <a class="back-link" href="{{ url_for('job_detail', job_id=job.id) }}">← 返回任务</a>
+      <h1>{{ job.name }} · 快照</h1>
+      <p>共 {{ snapshots|length }} 个快照，合计约 {{ total_size|size }}。容器内目录：<code class="inline-code">{{ job_dir }}</code></p>
+      <p class="hint">宿主机上的实际路径取决于 docker-compose 对 <code class="inline-code">/backups</code> 的挂载位置。</p>
+    </div>
+  </div>
+
+  {% if partials %}
+    <div class="alert alert-warning">
+      <div>
+        <strong>存在 {{ partials|length }} 个未完成的临时目录。</strong>
+        这些目录来自失败或被中断的备份，不会计入保留份数，也不会自动轮转。可在“设置 → 维护清理”里按天数清理。
+      </div>
+    </div>
+  {% endif %}
+
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2>成功快照</h2><p>浏览并下载恢复所需文件；删除快照不会影响其他快照中的硬链接文件。</p></div>
+    </div>
+    {% if snapshots %}
+      <div class="table-wrap">
+        <table class="data-table snapshot-table">
+          <thead><tr><th>快照</th><th>创建时间</th><th>对应运行</th><th>大小</th><th></th></tr></thead>
+          <tbody>
+            {% for item in snapshots %}
+              <tr>
+                <td>
+                  <a class="strong-link" href="{{ url_for('snapshot_browse', job_id=job.id, snapshot_name=item.name) }}">{{ item.name }}</a>
+                  <div class="muted tiny">点击浏览文件树</div>
+                  <button class="text-button" type="button" data-copy-text="{{ item.path }}">复制容器内路径</button>
+                </td>
+                <td>{{ item.mtime|dt('%Y-%m-%d %H:%M:%S') }}</td>
+                <td>
+                  {% if item.run %}
+                    <a class="text-link" href="{{ url_for('run_detail', run_id=item.run.id) }}">#{{ item.run.id }} · {{ item.run.status|status_zh }}</a>
+                  {% else %}
+                    <span class="muted">—</span>
+                  {% endif %}
+                </td>
+                <td>{{ item.run.size_bytes|size if item.run and item.run.size_bytes else '—' }}</td>
+                <td class="actions-cell">
+                  <a class="button button-ghost button-sm" href="{{ url_for('snapshot_browse', job_id=job.id, snapshot_name=item.name) }}">浏览</a>
+                  <form method="post" action="{{ url_for('snapshot_delete', job_id=job.id, snapshot_name=item.name) }}">
+                    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                    <button class="button button-danger-ghost button-sm" type="submit"
+                      data-confirm="确认删除快照 {{ item.name }}？此操作不可撤销；其他快照中的硬链接文件仍会保留。">删除</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <strong>还没有成功快照</strong>
+        <p>运行一次备份后，快照会出现在这里；失败留下的临时目录会单独提示。</p>
+        <form method="post" action="{{ url_for('job_run', job_id=job.id) }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="button button-primary" type="submit">立即备份</button>
+        </form>
+      </div>
+    {% endif %}
+  </section>
+
+  {% if partials %}
+    <section class="panel">
+      <div class="panel-head"><div><h2>未完成临时目录</h2><p>不会计入保留快照，建议排查失败原因后清理。</p></div></div>
+      <ul class="partial-list">
+        {% for item in partials %}
+          <li>
+            <code class="inline-code">{{ item.name }}</code>
+            <span class="muted tiny">{{ item.mtime|dt('%Y-%m-%d %H:%M') }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  <section class="security-note">
+    <div class="security-note-icon" aria-hidden="true">↺</div>
+    <div>
+      <strong>恢复建议</strong>
+      <p>在快照中下载需要的文件，或在 NAS 文件管理器里直接复制 <code class="inline-code">{{ job_dir }}</code> 下的快照目录。不要在未核对路径的情况下整体覆盖生产服务器。</p>
+    </div>
+  </section>
+{% endblock %}

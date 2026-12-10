@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}{{ '编辑任务' if job else '新建任务' }} · NAS 备份管家{% endblock %}
+{% block page_title %}{{ '编辑任务' if job else '新建任务' }}{% endblock %}
+{% block content %}
+  <div class="page-heading-row">
+    <div>
+      <a class="back-link" href="{{ url_for('job_detail', job_id=job.id) if job else url_for('jobs') }}">← 返回任务</a>
+      <h1>{{ '编辑备份任务' if job else '新建备份任务' }}</h1>
+      <p>任务只描述“拉什么、存哪里、什么时候拉”，不会在 NAS 上执行任何远程脚本。</p>
+    </div>
+  </div>
+
+  {% if errors %}
+    <div class="form-errors" role="alert">
+      {% for error in errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" class="form-layout">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="stack">
+      <section class="panel">
+        <div class="panel-head"><div><h2>基本信息</h2><p>任务名称只用于 NAS 控制台展示。</p></div></div>
+        <div class="form-grid">
+          <label class="field">
+            <span>任务名称</span>
+            <input type="text" name="name" value="{{ form.name }}" maxlength="80" required placeholder="例如：游戏服每日备份">
+          </label>
+          <label class="field">
+            <span>服务器</span>
+            <select name="server_id" required>
+              <option value="">选择服务器</option>
+              {% for server in servers %}
+                <option value="{{ server.id }}" {% if form.server_id|string == server.id|string %}selected{% endif %}>{{ server.name }} · {{ server.host }}:{{ server.port }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span>NAS 本地目录</span>
+            <input type="text" name="local_subdir" value="{{ form.local_subdir }}" required placeholder="game-server">
+            <small>相对路径，最终保存到 <code class="inline-code">{{ backup_root }}/{{ form.local_subdir or '目录名' }}/时间戳/</code></small>
+          </label>
+          <label class="field">
+            <span>保留快照份数</span>
+            <input type="number" name="retention" value="{{ form.retention }}" min="1" max="365" required>
+            <small>成功备份后自动删除更旧的快照，1-365 份。</small>
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><h2>拉取内容</h2><p>每行一个服务器上的绝对路径。目录会保存为同名子目录，文件会保存到同名子目录中。</p></div></div>
+        <label class="field">
+          <span>远程路径</span>
+          <textarea name="sources" rows="6" required spellcheck="false" placeholder="/var/lib/game-server
+/var/www/my-site">{{ form.sources }}</textarea>
+          <small>路径在服务器端解析；支持中文和空格。每行以 <code class="inline-code">/</code> 开头。</small>
+        </label>
+        <label class="field">
+          <span>远程预处理命令（可选）</span>
+          <textarea name="pre_command" rows="4" spellcheck="false" placeholder="mysqldump --single-transaction game_db > /root/backups/game.sql">{{ form.pre_command }}</textarea>
+          <small>在服务器上、以 SSH 用户身份执行，适合导出数据库。命令输出会写入运行日志；不要在此处写明文密码。</small>
+        </label>
+        <label class="field">
+          <span>排除规则（可选，每行一条）</span>
+          <textarea name="excludes" rows="4" spellcheck="false" placeholder="cache/
+*.log
+node_modules/">{{ form.excludes }}</textarea>
+          <small>rsync 排除模式，例如日志、缓存、临时文件。被排除的内容不会进入快照，也不会改动服务器上的原文件。</small>
+        </label>
+        <div class="form-grid">
+          <label class="field">
+            <span>传输限速（KB/s）</span>
+            <input type="number" name="bwlimit_kb" value="{{ form.bwlimit_kb }}" min="0" max="1048576" required>
+            <small>0 表示不限速。跨公网备份或服务器带宽紧张时建议设置，例如 2048 = 2MB/s。</small>
+          </label>
+          <label class="checkbox-row transfer-check">
+            <input type="checkbox" name="compress" value="1" {% if form.compress %}checked{% endif %}>
+            <span>rsync 传输压缩（<code class="inline-code">-z</code>）</span>
+          </label>
+        </div>
+        <div class="alert alert-neutral">
+          <strong>注意：</strong>预处理命令只在服务器上执行。NAS 不会执行、解压或运行任何被拉取的文件。
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><h2>定时计划</h2><p>按 NAS 本地时区 {{ app_timezone }} 执行。单次预约在任务详情页设置。</p></div></div>
+        <div class="form-grid">
+          <label class="field">
+            <span>频率</span>
+            <select name="schedule_type" data-schedule-select>
+              <option value="daily" {% if form.schedule_type == 'daily' %}selected{% endif %}>每天</option>
+              <option value="weekly" {% if form.schedule_type == 'weekly' %}selected{% endif %}>每周指定几天</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>执行时间</span>
+            <input type="time" name="schedule_time" value="{{ form.schedule_time }}" required>
+          </label>
+        </div>
+        <div class="schedule-weekdays {% if form.schedule_type != 'weekly' %}is-hidden{% endif %}" data-schedule-panel="weekly">
+          <span class="field-label">星期</span>
+          <div class="weekday-row">
+            {% set selected_days = form.weekdays|join(',') %}
+            {% for day in range(7) %}
+              <label class="weekday-chip">
+                <input type="checkbox" name="weekdays" value="{{ day }}" {% if day|string in selected_days.split(',') %}checked{% endif %}>
+                <span>{{ weekday_labels[day] }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" name="enabled" value="1" {% if form.enabled %}checked{% endif %}>
+          <span>启用定时备份</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" name="catch_up" value="1" {% if form.catch_up %}checked{% endif %}>
+          <span>错过定时后在服务启动时补跑一次</span>
+        </label>
+        <p class="hint">仅当上次运行早于最近一个计划时间，且错过时间不超过 24 小时时补跑。补跑会出现在运行记录中，触发方式标记为“错过补跑”。</p>
+      </section>
+
+      <div class="form-actions">
+        <button class="button button-primary" type="submit">{{ '保存修改' if job else '创建任务' }}</button>
+        <a class="button button-ghost" href="{{ url_for('job_detail', job_id=job.id) if job else url_for('jobs') }}">取消</a>
+      </div>
+    </div>
+
+    <aside class="stack">
+      <section class="panel panel-compact">
+        <h2>快照如何保存</h2>
+        <p class="muted small">每次运行创建 <code class="inline-code">时间戳/</code> 目录。与上一次相同的文件使用硬链接，因此保留多份快照不会成倍占用空间。</p>
+      </section>
+      <section class="panel panel-compact">
+        <h2>数据库备份</h2>
+        <p class="muted small">先用预处理命令把数据库导出成文件，再把导出目录加入远程路径。拉取期间正在写入的文件可能不一致，建议在低峰执行。</p>
+      </section>
+      <section class="panel panel-compact">
+        <h2>安全边界</h2>
+        <p class="muted small">rsync 使用 <code class="inline-code">--safe-links</code>，不会跟随远程的越界符号链接。NAS 本地目录被限制在备份根目录内。</p>
+      </section>
+    </aside>
+  </form>
+{% endblock %}

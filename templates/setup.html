@@ -1,0 +1,37 @@
+{% extends "auth_base.html" %}
+{% block title %}初始化 · NAS 备份管家{% endblock %}
+{% block content %}
+  <div class="auth-kicker">FIRST RUN</div>
+  <h2>初始化管理员</h2>
+  <p class="auth-sub">安装码只显示在容器第一次启动的日志中，用于阻止局域网内其他人抢先注册。</p>
+
+  {% if errors %}
+    <div class="form-errors" role="alert">
+      {% for error in errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" action="{{ url_for('setup') }}" class="stack">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label class="field">
+      <span>安装码</span>
+      <input type="text" name="setup_code" autocomplete="off" spellcheck="false" required autofocus placeholder="容器日志中的一次性安装码">
+      <small>查看方式：<code>docker compose logs app | grep 安装码</code></small>
+    </label>
+    <label class="field">
+      <span>管理员用户名</span>
+      <input type="text" name="username" value="{{ form.username }}" autocomplete="username" pattern="[A-Za-z0-9._-]{3,32}" required>
+    </label>
+    <label class="field">
+      <span>管理员密码</span>
+      <input type="password" name="password" autocomplete="new-password" minlength="10" required>
+      <small>至少 10 个字符。建议使用密码管理器生成。</small>
+    </label>
+    <label class="field">
+      <span>确认密码</span>
+      <input type="password" name="password_confirm" autocomplete="new-password" minlength="10" required>
+    </label>
+    <button class="button button-primary button-block" type="submit">创建管理员并进入</button>
+  </form>
+  <p class="auth-footnote">此控制台会保存 SSH 凭据，请只监听内网地址，不要直接暴露到公网。</p>
+{% endblock %}

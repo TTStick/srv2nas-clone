@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}{{ job.name }} · NAS 备份管家{% endblock %}
+{% block page_title %}任务详情{% endblock %}
+{% block top_actions %}
+  <a class="button button-ghost button-sm" href="{{ url_for('job_snapshots', job_id=job.id) }}">快照{% if snapshot_count %}（{{ snapshot_count }}）{% endif %}</a>
+  <form method="post" action="{{ url_for('job_run', job_id=job.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <button class="button button-primary button-sm" type="submit">立即备份</button>
+  </form>
+  <a class="button button-ghost button-sm" href="{{ url_for('job_edit', job_id=job.id) }}">编辑</a>
+{% endblock %}
+{% block content %}
+  <div class="page-heading-row">
+    <div>
+      <a class="back-link" href="{{ url_for('jobs') }}">← 返回任务列表</a>
+      <h1>{{ job.name }}</h1>
+      <p>{{ server.name }} · <code class="inline-code">{{ server.username }}@{{ server.host }}:{{ server.port }}</code></p>
+    </div>
+    <div class="heading-badges">
+      {% if job.enabled %}
+        <span class="badge status-success">定时启用</span>
+      {% else %}
+        <span class="badge">定时已暂停</span>
+      {% endif %}
+      {% if job.last_status %}
+        <span class="badge status-{{ job.last_status }}">上次{{ job.last_status|status_zh }}</span>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if not host_trusted %}
+    <div class="alert alert-warning">
+      <strong>服务器主机指纹尚未信任。</strong>
+      备份无法连接。请先到 <a href="{{ url_for('server_detail', server_id=server.id) }}">服务器详情</a> 扫描并核对指纹。
+    </div>
+  {% endif %}
+
+  <div class="detail-grid">
+    <div class="stack">
+      <section class="panel">
+        <div class="panel-head"><div><h2>执行计划</h2><p>时间为 {{ app_timezone }}，可在编辑页调整。</p></div></div>
+        <div class="metric-row">
+          <div class="metric">
+            <span>定时计划</span>
+            <strong>{{ schedule_text }}</strong>
+          </div>
+          <div class="metric">
+            <span>下次运行</span>
+            <strong>{{ next_run|dt('%Y-%m-%d %H:%M') if next_run else '未安排' }}</strong>
+          </div>
+          <div class="metric">
+            <span>保留快照</span>
+            <strong>{{ job.retention }} 份</strong>
+          </div>
+        </div>
+        <div class="run-actions">
+          <form method="post" action="{{ url_for('job_run', job_id=job.id) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="button button-secondary" type="submit">立即执行一次</button>
+          </form>
+          <form method="post" action="{{ url_for('job_schedule_once', job_id=job.id) }}" class="inline-form schedule-once-form">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <label class="inline-field">
+              <span>预约一次</span>
+              <input type="datetime-local" name="run_at" value="{{ default_once_time }}" min="{{ min_once_time }}" required>
+            </label>
+            <button class="button button-ghost" type="submit">加入预约</button>
+          </form>
+        </div>
+        {% if scheduled_runs %}
+          <h3 class="subheading">待执行的单次预约</h3>
+          <ul class="scheduled-list">
+            {% for run in scheduled_runs %}
+              <li>
+                <div>
+                  <strong>{{ run.scheduled_for|dt('%Y-%m-%d %H:%M') }}</strong>
+                  <span class="muted tiny">预约编号 #{{ run.id }}</span>
+                </div>
+                <div class="inline-actions">
+                  <a class="text-link" href="{{ url_for('run_detail', run_id=run.id) }}">查看</a>
+                  <form method="post" action="{{ url_for('run_cancel', run_id=run.id) }}">
+                    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                    <button class="button button-danger-ghost button-sm" type="submit">取消预约</button>
+                  </form>
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div><h2>拉取明细</h2><p>远程路径在服务器上读取，NAS 只保存副本。</p></div>
+          <a class="text-link" href="{{ url_for('server_detail', server_id=server.id) }}">服务器配置</a>
+        </div>
+        <div class="source-list">
+          {% for source in sources %}
+            <div class="source-item">
+              <span class="source-index">{{ loop.index }}</span>
+              <code class="inline-code">{{ source }}</code>
+            </div>
+          {% endfor %}
+        </div>
+        <dl class="detail-list">
+          <div><dt>NAS 保存位置</dt><dd><code class="inline-code">{{ backup_root }}/{{ job.local_subdir }}/&lt;时间戳&gt;/</code></dd></div>
+          <div><dt>增量方式</dt><dd>rsync 硬链接快照，失败时保留 .partial 临时目录用于排查</dd></div>
+          <div><dt>传输限速</dt><dd>{{ ('%s KB/s' % job.bwlimit_kb) if job.bwlimit_kb else '不限速' }}</dd></div>
+          <div><dt>传输压缩</dt><dd>{{ '启用 rsync -z' if job.compress else '关闭' }}</dd></div>
+          <div><dt>错过补跑</dt><dd>{{ '启用（24 小时内）' if job.catch_up else '关闭' }}</dd></div>
+        </dl>
+        {% if job.excludes %}
+          <h3 class="subheading">排除规则</h3>
+          <pre class="code-block">{{ job.excludes }}</pre>
+        {% endif %}
+        {% if job.pre_command %}
+          <h3 class="subheading">远程预处理命令</h3>
+          <p class="muted small">在服务器上以 <code class="inline-code">{{ server.username }}</code> 身份执行，不会在 NAS 本地执行。</p>
+          <pre class="code-block">{{ job.pre_command }}</pre>
+        {% endif %}
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><h2>运行记录</h2><p>最近 50 次执行。</p></div></div>
+        {% if runs %}
+          <div class="table-wrap">
+            <table class="data-table compact-table">
+              <thead><tr><th>#</th><th>触发</th><th>状态</th><th>开始</th><th>大小</th><th>耗时</th><th></th></tr></thead>
+              <tbody>
+                {% for run in runs %}
+                  <tr>
+                    <td>{{ run.id }}</td>
+                    <td>{{ run.trigger|trigger_zh }}</td>
+                    <td><span class="badge status-{{ run.status }}">{{ run.status|status_zh }}</span></td>
+                    <td>{{ (run.started_at or run.scheduled_for or run.created_at)|dt('%m-%d %H:%M:%S') }}</td>
+                    <td>{{ run.size_bytes|size }}</td>
+                    <td>{{ run.started_at|duration(run.finished_at) }}</td>
+                    <td class="actions-cell"><a class="text-link" href="{{ url_for('run_detail', run_id=run.id) }}">日志</a></td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="muted">还没有运行记录。点击“立即执行一次”验证配置。</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <aside class="stack">
+      <section class="panel panel-compact">
+        <h2>任务状态</h2>
+        <dl class="detail-list detail-list-tight">
+          <div><dt>服务器</dt><dd><a href="{{ url_for('server_detail', server_id=server.id) }}">{{ server.name }}</a></dd></div>
+          <div><dt>上次运行</dt><dd>{{ job.last_run_at|dt if job.last_run_at else '—' }}</dd></div>
+          <div><dt>上次结果</dt><dd>{% if job.last_status %}<span class="badge status-{{ job.last_status }}">{{ job.last_status|status_zh }}</span>{% else %}—{% endif %}</dd></div>
+          <div><dt>启用定时</dt><dd>{{ '是' if job.enabled else '否' }}</dd></div>
+          <div><dt>快照</dt><dd><a href="{{ url_for('job_snapshots', job_id=job.id) }}">{{ snapshot_count }} 个</a>{% if partial_count %} <span class="muted tiny">+ {{ partial_count }} 临时</span>{% endif %}</dd></div>
+          <div><dt>最新快照</dt><dd>{% if latest_snapshot %}<a href="{{ url_for('snapshot_browse', job_id=job.id, snapshot_name=latest_snapshot.name) }}">{{ latest_snapshot.name }}</a>{% else %}—{% endif %}</dd></div>
+        </dl>
+      </section>
+
+      <section class="panel panel-compact">
+        <h2>与服务器解耦</h2>
+        <p class="muted small">这个任务只保存“读取哪些目录”的配置。服务器无法主动连接 NAS，因此即使服务器失守，也无法借此任务横向进入存储。</p>
+      </section>
+
+      <section class="panel panel-compact danger-zone">
+        <h2>删除任务</h2>
+        <p class="muted small">删除任务配置不会删除 NAS 上已生成的备份快照。若有预约或运行中的记录，需要先取消。</p>
+        <form method="post" action="{{ url_for('job_delete', job_id=job.id) }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="button button-danger-ghost button-sm" type="submit" data-confirm="确认删除任务“{{ job.name }}”？NAS 上的历史快照会保留。">删除任务</button>
+        </form>
+      </section>
+    </aside>
+  </div>
+{% endblock %}

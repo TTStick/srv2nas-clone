@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}SSH 密钥 · NAS 备份管家{% endblock %}
+{% block page_title %}SSH 密钥{% endblock %}
+{% block top_actions %}
+  <a class="button button-primary button-sm" href="{{ url_for('server_new') }}">添加服务器</a>
+{% endblock %}
+{% block content %}
+  <section class="page-intro">
+    <div>
+      <div class="eyebrow">CONTAINER-MANAGED KEYS</div>
+      <h1>容器内 SSH 密钥管理</h1>
+      <p>私钥只存在于容器的数据卷，不读取宿主系统密钥，也不使用宿主 SSH Agent。</p>
+    </div>
+  </section>
+
+  <section class="security-note key-security-note">
+    <div class="security-note-icon" aria-hidden="true">◆</div>
+    <div>
+      <strong>密钥不会从宿主机借用。</strong>
+      <p>
+        私钥保存在容器内 <code class="inline-code">{{ key_dir }}</code>，权限 600；主机指纹保存在容器的 known_hosts。
+        Docker Compose 只挂载 <code class="inline-code">data</code> 和 <code class="inline-code">backups</code>，没有挂载宿主
+        <code class="inline-code">~/.ssh</code>。SSH 运行时强制 <code class="inline-code">IdentityAgent=none</code>，并清除宿主
+        <code class="inline-code">SSH_AUTH_SOCK</code>。服务器只收到公钥。
+      </p>
+    </div>
+  </section>
+
+  <section class="stats-grid key-stats">
+    <article class="stat-card">
+      <span class="stat-label">服务器</span>
+      <strong>{{ stats['servers'] }}</strong>
+      <span class="stat-meta">已纳管</span>
+    </article>
+    <article class="stat-card">
+      <span class="stat-label">容器内密钥</span>
+      <strong>{{ stats['keys'] }}</strong>
+      <span class="stat-meta">{{ stats['missing'] }} 个文件异常</span>
+    </article>
+    <article class="stat-card">
+      <span class="stat-label">自动生成</span>
+      <strong>{{ stats['generated'] }}</strong>
+      <span class="stat-meta">Ed25519</span>
+    </article>
+    <article class="stat-card">
+      <span class="stat-label">导入私钥</span>
+      <strong>{{ stats['imported'] }}</strong>
+      <span class="stat-meta">{{ stats['untrusted'] }} 台主机待固定指纹</span>
+    </article>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>密钥清单</h2>
+        <p>轮换时先把新公钥安装到服务器，再移除旧公钥；新密钥生成后立即替换容器内旧私钥。</p>
+      </div>
+      <code class="inline-code">{{ key_dir }}</code>
+    </div>
+
+    {% if servers %}
+      <div class="table-wrap">
+        <table class="data-table key-table">
+          <thead>
+            <tr><th>服务器</th><th>容器内密钥</th><th>密钥指纹</th><th></th></tr>
+          </thead>
+          <tbody>
+            {% for server in servers %}
+              <tr id="server-{{ server.id }}">
+                <td>
+                  <a class="strong-link" href="{{ url_for('server_detail', server_id=server.id) }}">{{ server.name }}</a>
+                  <div class="muted tiny">{{ server.username }}@{{ server.host }}:{{ server.port }}</div>
+                  {% if server.host_trusted_count %}
+                    <a class="badge status-success key-host-badge" href="{{ url_for('server_detail', server_id=server.id) }}">主机指纹已固定</a>
+                  {% else %}
+                    <a class="badge status-warning key-host-badge" href="{{ url_for('server_detail', server_id=server.id) }}">主机指纹待固定</a>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if server.key_configured %}
+                    <div class="key-title-line">
+                      <span class="badge">{{ server.key_type_name }}</span>
+                      <span class="muted tiny">{{ server.key_source_name }}</span>
+                    </div>
+                    {% if not server.key_file.present %}
+                      <span class="badge status-failed">私钥文件缺失</span>
+                    {% elif server.key_file.private %}
+                      <span class="badge status-success">权限 {{ server.key_file.mode }}</span>
+                    {% else %}
+                      <span class="badge status-warning">权限 {{ server.key_file.mode }}</span>
+                    {% endif %}
+                    {% if server.public_key %}
+                      <button class="text-button" type="button" data-copy-text="{{ server.public_key }}">复制公钥</button>
+                      <details class="key-details">
+                        <summary>查看公钥</summary>
+                        <pre class="code-block public-key">{{ server.public_key }}</pre>
+                      </details>
+                    {% endif %}
+                  {% else %}
+                    <span class="muted">未配置密钥</span>
+                    <div class="muted tiny">当前使用账号密码或尚未配置认证</div>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if server.key_fingerprint %}
+                    <code class="fingerprint">{{ server.key_fingerprint }}</code>
+                  {% else %}
+                    <span class="muted">—</span>
+                  {% endif %}
+                  <div class="muted tiny key-updated">
+                    更新于 {{ (server.key_updated_at or server.updated_at)|dt('%Y-%m-%d %H:%M') }}
+                  </div>
+                  <div class="muted tiny">
+                    {% if server.auth_type == 'key' %}
+                      {% if server.key_file.present %}免密登录已启用{% else %}密钥文件异常{% endif %}
+                    {% else %}
+                      当前为密码登录
+                    {% endif %}
+                  </div>
+                </td>
+                <td class="actions-cell key-actions">
+                  <form method="post" action="{{ url_for('server_generate_key', server_id=server.id) }}">
+                    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                    <input type="hidden" name="next" value="keys">
+                    <button class="button button-ghost button-sm" type="submit"
+                      data-confirm="将生成新密钥并立即替换容器内的旧私钥。请确认你已经或即将把新公钥安装到服务器“{{ server.name }}”，否则备份会中断。继续？">
+                      {{ '轮换密钥' if server.key_configured else '生成密钥' }}
+                    </button>
+                  </form>
+                  <a class="button button-ghost button-sm" href="{{ url_for('server_edit', server_id=server.id) }}#authentication">导入/设置</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <strong>还没有可管理的密钥</strong>
+        <p>添加服务器时会自动生成 Ed25519 密钥，也可以随后导入已有私钥。</p>
+        <a class="button button-primary" href="{{ url_for('server_new') }}">添加服务器</a>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="panel key-workflow">
+    <div class="panel-head"><div><h2>安全轮换顺序</h2><p>避免把服务器锁在门外。</p></div></div>
+    <ol class="step-list step-list-roomy">
+      <li>在密钥页点“轮换密钥”，复制新公钥。</li>
+      <li>把新公钥追加到服务器 <code class="inline-code">~/.ssh/authorized_keys</code>，旧公钥暂时保留。</li>
+      <li>打开服务器详情，点“测试连接”，确认新私钥可以登录。</li>
+      <li>再从服务器 <code class="inline-code">authorized_keys</code> 中移除旧公钥。</li>
+    </ol>
+    <p class="muted small">私钥内容永远不会显示在网页或日志里；页面只显示公钥和 SHA256 指纹。</p>
+  </section>
+{% endblock %}

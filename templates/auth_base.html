@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{% block title %}NAS 备份管家{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=asset_version) }}">
+  <script src="{{ url_for('static', filename='app.js', v=asset_version) }}" defer></script>
+</head>
+<body class="auth-body">
+  <div class="auth-shell">
+    <section class="auth-brand">
+      <div class="auth-brand-inner">
+        <a class="brand brand-on-dark" href="{{ url_for('login') }}">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 3.5 27 8v8.2c0 6.3-4.6 10.3-11 12.3-6.4-2-11-6-11-12.3V8l11-4.5Z"/>
+              <path d="M11 15.5 14.5 19 21.5 12"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>PullVault</strong>
+            <small>NAS 备份管家</small>
+          </span>
+        </a>
+        <h1>让备份方向<br>始终指向 NAS。</h1>
+        <p class="auth-lead">服务器只负责被读取。备份由 NAS 主动发起，服务器被入侵时也无法反向进入你的存储。</p>
+        <ul class="auth-points">
+          <li><span>01</span>固定 SSH 主机指纹，拒绝中间人</li>
+          <li><span>02</span>rsync 快照 + 硬链接，省空间</li>
+          <li><span>03</span>定时、单次预约、手动三合一</li>
+        </ul>
+      </div>
+      <div class="auth-brand-foot">数据不经过第三方云服务</div>
+    </section>
+    <section class="auth-panel">
+      <div class="auth-card">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            <div class="flash-stack">
+              {% for category, message in messages %}
+                <div class="flash flash-{{ category }}" role="status">{{ message }}</div>
+              {% endfor %}
+            </div>
+          {% endif %}
+        {% endwith %}
+        {% block content %}{% endblock %}
+      </div>
+    </section>
+  </div>
+</body>
+</html>
