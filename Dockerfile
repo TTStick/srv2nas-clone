@@ -1,4 +1,4 @@
-FROM python:3.12-alpine
+FROM python:3.15-alpine
 
 ARG APP_UID=1000
 ARG APP_GID=1000
